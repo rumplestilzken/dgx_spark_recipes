@@ -123,7 +123,15 @@ RECIPE_ENV: dict[str, str] = {
     # --- parallelism / serving (boot.py reads these) -----------------------
     "EP_SIZE": "1",            # b12x_next production line; EP>1 dies at decode
     "CONTEXT_LENGTH": "1048576",
-    "MEM_FRACTION_STATIC": os.environ.get("SPARK_MEM_FRACTION_STATIC", "0.72"),
+    # 0.82 since 2026-12-05 (was 0.72). fast load releases its 83 GB of pinned
+    # slabs before pool sizing, so the engine's "mem usage" is a race: boot #3
+    # recorded -4.49 GB and hit the 4M cap, the next boot recorded the honest
+    # 77.85 GB and at 0.75 was left with 0.32 GB for a 4M pool (6.7 GB) --
+    # the DSV4 SWA check then killed it. +0.01 of fraction buys ~1.19 GB of
+    # device, so 0.82 gives that honest branch ~8.7 GB: 4M pool + 0.46 SWA +
+    # 0.10 multimodal + ~1.4 cushion. Pool is still cap-bound at 4M; the OS
+    # keeps ~20 GiB, which is what the successful 0.72 boot actually left too.
+    "MEM_FRACTION_STATIC": os.environ.get("SPARK_MEM_FRACTION_STATIC", "0.82"),
     "MAX_RUNNING_REQUESTS": os.environ.get("SPARK_MAX_RUNNING_REQUESTS", "6"),
     "CHUNKED_PREFILL_SIZE": os.environ.get("SPARK_CHUNKED_PREFILL_SIZE", "2048"),
     "CUDA_GRAPH_MAX_BS_DECODE": "16",

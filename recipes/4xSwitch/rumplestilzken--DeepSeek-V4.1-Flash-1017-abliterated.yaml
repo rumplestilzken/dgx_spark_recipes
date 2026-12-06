@@ -73,7 +73,7 @@ env:
   # --mm-process-config caps each image at ~1 MP before the vision tower (pixel
   # limits alone keep the Rust preprocessing path enabled). boot.py splits this
   # on whitespace, so the JSON stays unquoted and space-free.
-  # Concurrency (6), chunk size (2048) and mem fraction (0.72) are launcher
+  # Concurrency (6), chunk size (2048) and mem fraction (0.82) are launcher
   # defaults; a text-only lane can raise them with SPARK_MAX_RUNNING_REQUESTS /
   # SPARK_CHUNKED_PREFILL_SIZE / SPARK_MEM_FRACTION_STATIC.
   EXTRA_SGLANG_ARGS: --max-prefill-tokens 8192 --mm-process-config {"image":{"max_pixels":1048576}}
