@@ -1,0 +1,84 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 Little Cedar Group
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Run a recipe that serves a pre-placed package out of the operator's home.
+#
+# Stock sparkrun treats `model:` literally. It must be an absolute directory
+# that exists on every target host (a Hub id instead selects the managed
+# ignition-export path, which cannot consume a packed core), and volume sources
+# are shell-quoted, so `$HOME` never expands. Rather than patching the tool,
+# this runner renders the recipe for the invoking user:
+#
+#   1. `$HOME` / `${HOME}` -> the invoking user's home, everywhere.
+#   2. A Hub-id `model:` on a recipe whose `defaults.package_filename` is a
+#      relative path under the model root is resolved to that root — `$HOME` —
+#      so the canonical published id can stay in the YAML while the served
+#      bytes come from the local pre-placed package.
+#
+# The rendered copy is written next to the original (so `../../mods/...`
+# resolves unchanged), passed to `sparkrun run`, and removed on success. A
+# failed run keeps it and prints the path for debugging.
+#
+# Usage: bin/run-recipe <recipe.yaml> [sparkrun run args...]
+
+set -euo pipefail
+
+usage() { echo "usage: $0 <recipe.yaml> [sparkrun run args...]" >&2; exit 2; }
+[[ $# -ge 1 ]] || usage
+recipe=$1
+shift
+
+[[ -f "${recipe}" ]] || { echo "run-recipe: no such recipe: ${recipe}" >&2; exit 2; }
+[[ -n "${HOME:-}" ]] || { echo "run-recipe: HOME is not set" >&2; exit 2; }
+
+dir=$(cd "$(dirname "${recipe}")" && pwd)
+base=$(basename "${recipe}")
+rendered="${dir}/.${base%.yaml}.rendered.$$.yaml"
+
+python3 - "${recipe}" "${rendered}" <<'PY'
+import os
+import re
+import sys
+
+import yaml
+
+src, dst = sys.argv[1], sys.argv[2]
+home = os.environ["HOME"]
+with open(src, encoding="utf-8") as fh:
+    text = fh.read()
+
+# ${HOME} first, or the $HOME pass would leave a stray brace.
+text = text.replace("${HOME}", home).replace("$HOME", home)
+
+# A Hub-id model + a relative package_filename means "serve the pre-placed
+# package under the model root": resolve the root for this user. The plugin
+# joins model + package_filename into the serve argument, so the root stays
+# the home directory and package_filename carries the rest of the path.
+try:
+    doc = yaml.safe_load(text) or {}
+except yaml.YAMLError as error:
+    raise SystemExit(f"run-recipe: renders to invalid YAML: {error}")
+model = str(doc.get("model") or "")
+package = (doc.get("defaults") or {}).get("package_filename")
+package = "" if package is None else str(package)
+if model and not model.startswith("/") and "/" in model and package and not package.startswith("/"):
+    text, count = re.subn(r"(?m)^model:\s*\S.*$", "model: " + home, text, count=1)
+    if count != 1:
+        raise SystemExit("run-recipe: could not rewrite the model line")
+    print(f"run-recipe: model {model} -> {home} (package: {package})", file=sys.stderr)
+
+with open(dst, "w", encoding="utf-8") as fh:
+    fh.write(text)
+PY
+
+echo "run-recipe: rendered for HOME=${HOME} -> ${rendered}"
+status=0
+sparkrun run "${rendered}" "$@" || status=$?
+if [[ ${status} -eq 0 ]]; then
+  rm -f "${rendered}"
+else
+  echo "run-recipe: run failed (${status}); rendered recipe kept at ${rendered}" >&2
+fi
+exit "${status}"

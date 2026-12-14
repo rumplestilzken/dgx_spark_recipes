@@ -1,0 +1,239 @@
+# Flare recipe — rumplestilzken/dsv41f-ablit-tp4-10m-b2048 (TP4 packed core, 10M)
+#
+# WHAT THIS SERVES
+#   The abliterated DeepSeek-V4.1-Flash 1017 pack at its 10,485,760-token
+#   window, exported on spark1 on 2026-12-12 as ONE packed flare core
+#   (CHUNK 2048, concurrency 1, YaRN x160 config, Engram tables on disk) and
+#   published the evening of 2026-12-13 EST (19:38-21:04) as six parts plus a
+#   parts manifest:
+#     https://huggingface.co/rumplestilzken/dsv41f-ablit-tp4-10m-b2048
+#     revision e525f312039be19133964b87f3c5b5a8282746d9
+#     471.45 GiB = 506,220,906,144 B,
+#     sha256 3f2de153a358f1266eeed9ce90c12efd6367a6ee1eace7c1997f3e5c1d6aa79c
+#   Signed core contract (`flare inspect --json`):
+#     name DeepSeek-V4.1-Flash · sm_121 · context 10,485,760 · chunk 2,048 ·
+#     concurrency 1 · 4 ranks · speculation widths 1-8 ·
+#     71.189454 GiB fixed DEVICE per rank (284.7578125 GiB over TP4; the 85.5 MiB
+#     mapped-host view is excluded) · KV page 455,680 B per 128 tokens = 3,560 B
+#     per token over the group (890 B per rank), so the full window costs
+#     34.77 GiB of pages, 8.69 GiB per rank.
+#   Reproduction contract (as recorded in the core):
+#     ignition export 10m --ranks 4 --max-concurrency 1 --prefill-chunk-size 2048
+#       --mtp-draft-tokens 7 --speculative-token-capacity 128
+#       --speculative-graph-budget 18 --image-concurrency 1
+#       --expert-scale-compression csf --mla-compute-mode bf16
+#       --autotune-effort off
+#
+# WHY THIS IS NOT A flare.download RECIPE (the @official/… shape)
+#   The published-core path needs three things this repository does not have:
+#   a publisher.json whose key is production (development: false) and matches the
+#   recipe fingerprint, a primary file literally named model.safetensors, and
+#   per-rank companion files from the signed plan. This upload is a 6-part
+#   split of the packed core with a local-development signature baked in, so
+#   `flare.download` would fail at publisher profiling before a byte moves.
+#   A pre-placed package feeds the same packed file to `flare run` directly,
+#   which is exactly how the orbit lane served it. To turn this into a
+#   published core later: re-export under a production key and upload the
+#   unpacked `weights/tp4/rank-N` + `deployments/<id>` tree, then mirror
+#   @official/deepseek-v4.1-flash-1017-tp4-flare.
+#
+# PREREQUISITES — none on the hosts, and stock sparkrun is fine: run the local
+#   entry (bin/bootstrap-local-recipe once, then
+#   `sparkrun run recipes/4xSwitch/local-model.yaml --cluster switch --trust`),
+#   which supplies the invoking user's home as the model root before sparkrun
+#   parses anything — sparkrun itself never expands environment variables in
+#   `model:` or volume sources. The recipe brings its own workspace.
+#   sparkrun requires the absolute `model:` directory to exist on every target
+#   host before launch (an existing directory is what licenses skipping its own
+#   download/distribution), and an absolute model path is identity-mounted
+#   into the container. `model:` is therefore $HOME — always present —
+#   and the package hangs off it at
+#     $HOME/.cache/flare/packages/dsv41f-ablit-tp4-10m-b2048/
+#   which the stage mod creates on the host through that mount.
+#
+#   When the host already holds the core (spark1 the lane copy under
+#   ~/flare-runtime, spark2-4 the verified node-cache copy), the mod hardlinks
+#   it into the package — zero bytes copied and nothing for the operator to
+#   set up. The versions of those host paths inside the container are also
+#   what the mod looks for.
+#
+#   When the host does NOT have the core, the stage mod downloads it from the
+#   Hub instead. The six published parts ARE the model: they are fetched to
+#   <package>/.parts concurrently and resumable per part, then pieced together
+#   in order into model.safetensors — each part checked against its own sha256
+#   before it is appended, the manifest's total and top-level sha256 pinned
+#   against the values above before any byte moves, and the fully assembled
+#   file checked against the published sha256 before it is renamed into place.
+#   It also writes the .flare-verified.json sidecar, so later boots take the
+#   cheap sidecar path. The Hub link is ~38 MB/s (measured on spark2), so a
+#   cold 471 GiB fetch is ~4 h while a pre_exec hook is capped at
+#   hooks.timeout_s (3600 s by default): the mod stops shortly before that
+#   budget, leaves .parts + state on the host, and exits with resume
+#   instructions. Re-run `sparkrun run` to continue; raise hooks.timeout_s in
+#   config.yaml to spend longer per attempt. A wrong-sized or half-pieced file
+#   is repaired by resuming/truncating, never served.
+#
+# TRUST — local-development key, re-approved per run
+#   The core is signed by the local-development key
+#   (fingerprint d9491050a6d8ca2125f530ca9568f6b8e0a9c6ac3b2e80e263ea513267d734c7,
+#   development: true). Published-core trust refuses dev keys by design; this
+#   recipe instead passes the profile plus the same two explicit acceptance
+#   flags the orbit lane used, so nothing has to be accepted interactively
+#   inside a container. The stage mod copies the public profile and the lane's
+#   config.toml (memory reserve 12 GiB, autotune off) from
+#   $HOME/.config/flare into the container's own $HOME/.config/flare —
+#   both host files are 0600 root:root, hence the container runs as 0:0, a
+#   serve user of 10001 could read neither them nor the package mount. The host
+#   files stay untouched; the copies die with the container, so the trust
+#   acceptance and config are re-staged per run.
+#
+# ONE RAIL — load-bearing
+#   Flare's serve path has no HCA selector; left alone it takes the first
+#   active CX7 (fabric B, roceP2p1s0f1) and the multi-rail collective has never
+#   completed on this driver (dead at sequence 1, first tuning graph). The
+#   verified shape is one rail: map uverbs1 + rdma_cm (fabric A) and mount
+#   ~/.cache/flare/infiniband — a directory holding only the rocep1s0f1
+#   symlink — over /sys/class/infiniband. The host view is untouched.
+#
+# GUARD — sparkrun has no hf-guard
+#   mods/dsv41f-flare-10m-guard starts a per-rank watcher in the container:
+#   SIGTERM on MemAvailable <= 6 GiB x2 samples or 95 C ACPI x3, 10 s grace,
+#   forensics under /cache/runtime/guard/forensics. 6 GiB is the verified floor
+#   (an 8 GiB floor SIGTERMs a true 10M prefill at 8.7-9.7M tokens); the
+#   12-13 success bottomed at 23.2 GiB and peaked 91 C. DSV41F_GUARD=0 skips it.
+#
+# STATUS — booted through sparkrun 2026-12-14, chat inference verified
+#   The 2026-12-13 orbit run served a 10,350,539-token prompt (needle
+#   ZQ7-L952EU hit, first token 10,690 s, 41.0 tok/s out, spark1 91 C).
+#   On 2026-12-14 sparkrun 0.4.4-alpha+g65f2d32 with flare plugin 0.1.0 drove
+#   the same core end to end: HTTP-ready 30.6 s from container start, guards
+#   armed on all four ranks, /v1/models reporting the full 10,485,760 window,
+#   and a chat completion answered on rank 0. Hosts settled at ~32 GiB
+#   MemAvailable each, 47-54 C. No full-window single has been issued through
+#   this recipe yet — that is the remaining qualification.
+#
+# RUN — per-user local entry, stock sparkrun, no wrapper
+#   sparkrun plugins add https://github.com/spark-arena/sparkrun-flare --enable
+#   bin/bootstrap-local-recipe        # once per checkout; writes local-model.yaml
+#   sparkrun run recipes/4xSwitch/local-model.yaml --cluster switch --trust
+#   local-model.yaml (gitignored, written by the bootstrap) includes this
+#   recipe and overrides only the machine-local bits: `model:` becomes the
+#   invoking user's home — the package root that package_filename hangs off —
+#   and the one-rail volume source becomes the concrete $HOME path, because
+#   sparkrun shell-quotes -v sources and never expands them. Everything else,
+#   including the Hub id below, is inherited from this file.
+#   Running THIS file directly instead of the local entry does not work: a bare
+#   Hub id selects the managed ignition-export path, which cannot consume this
+#   six-part packed core, and it forbids the external-package trust knobs.
+#   bin/run-recipe <this file> is an alternative that renders the same values
+#   into a throwaway copy when no local entry is wanted.
+#   --trust is required three times over: an untrusted registry recipe, host-path
+#   mounts, and mods (cap_add). Watch MemAvailable on spark1 for the first full
+#   window; the guard is a floor, not a plan. On a host with no local core the
+#   stage mod downloads instead and exits with resume instructions once its
+#   budget is spent — just run the command again until the download completes
+#   (~4-5 attempts on a cold 1 Gbit host at the measured ~38 MB/s).
+recipe_version: "2"
+min_sparkrun_version: "0.4.4"
+runtime: flare
+# model: is the canonical published id. The served bytes are the pre-placed
+# package under the model root: package_filename is relative to that root, and
+# the local entry (local-model.yaml, written by bin/bootstrap-local-recipe)
+# overrides `model:` with the invoking user's home at launch. Stock sparkrun
+# cannot serve this file directly — a Hub id selects the managed
+# ignition-export path (impossible for this six-part packed core), and an
+# absolute directory is per-user. Hence the local entry.
+model: rumplestilzken/dsv41f-ablit-tp4-10m-b2048
+min_nodes: 4
+max_nodes: 4
+
+# Pre-placed package: no Ignition, no preparation. `flare: {}` is what selects
+# the activation strategy (the plugin's "already prepared" path); the stage mod
+# verifies or downloads the package (PREREQUISITES) before serve.
+flare: {}
+
+metadata:
+  description: >-
+    DeepSeek-V4.1-Flash-1017-abliterated at a 10M (10,485,760) turn on 4x DGX
+    Spark, served from the packed flare core published as
+    rumplestilzken/dsv41f-ablit-tp4-10m-b2048. TP4, prefill chunk 2048,
+    concurrency 1, Engram tables on disk, YaRN factor 160 carried in the
+    export's config, local-development signature, paged latent KV, one RoCE
+    rail. Mods verify or download the core and run the lane's memory/thermal
+    guard. The orbit lane passed a 10.35M-token single on 2026-12-13; the
+    sparkrun path was booted on 2026-12-14 with chat inference verified.
+  model_url: https://huggingface.co/rumplestilzken/dsv41f-ablit-tp4-10m-b2048
+  model_revision: e525f312039be19133964b87f3c5b5a8282746d9
+  base_model: rumplestilzken/DeepSeek-V4.1-Flash-1017-abliterated
+  base_model_revision: 3e7ce9e71142ee821de23c87e72f97f34c374bd8
+  model_params: "552B"
+  # ModelOpt NVFP4 experts, FP8 remainder, CSF expert-scale compression
+  # (`quant_method: fp8`, `expert_dtype: fp4` in the source config.json).
+  model_dtype: nvfp4
+  max_model_len: 10485760
+  # 76,439,093,248 B fixed DEVICE per rank x 4 / 2^30. Excludes the mapped-host
+  # view and all runtime-sized caches; recalculate if the export changes.
+  model_vram: 284.7578125
+  # 455,680 B per 128-token page / 2^30 = 3,560 B per token over the TP4 group
+  # (890 B per rank). The full 10.48M window is 34.77 GiB of pages total.
+  kv_vram_per_token: 3.3155083656311035e-06
+  tags: flare, 10M, long-context, abliterated, packed-core, dev-signed, do-not-default, rumplestilzken
+
+mods:
+  # Repo-root paths, so the recipe resolves its mods both from a checkout and
+  # from a registry clone (recipes/<dir>/../../mods/<name>).
+  - ../../mods/dsv41f-flare-10m-stage
+  - ../../mods/dsv41f-flare-10m-guard
+
+executor_config:
+  # 0600 root:root config/profile: the stage mod needs uid 0. The lane ran
+  # every rank as 0:0 as well. $HOME (model) is identity-mounted by
+  # sparkrun; only the one-rail sysfs view is declared here.
+  user: "0:0"
+  network: host
+  devices:
+    - /dev/infiniband/uverbs1
+    - /dev/infiniband/rdma_cm
+  cap_add:
+    - IPC_LOCK
+  volumes:
+    # one-rail sysfs view (rocep1s0f1 only) — see ONE RAIL above. This is the
+    # documented shape; the local entry overrides the source with the concrete
+    # $HOME path (sparkrun shell-quotes -v sources and never expands $HOME).
+    - $HOME/.cache/flare/infiniband:/sys/class/infiniband:ro
+
+defaults:
+  tensor_parallel: 4
+  package_filename: .cache/flare/packages/dsv41f-ablit-tp4-10m-b2048/model.safetensors
+  served_model_name: DeepSeek-V4.1-Flash   # the core's own alias; base name only
+  host: 0.0.0.0
+  port: 8000
+  # The core is baked for one turn (max-concurrency 1) and the 10M pool only
+  # closes at that width. kv_cache_limit=context is the lane's own setting;
+  # memory_limit -16G keeps the kernel/driver headroom the 10M prefill needs.
+  max_num_seqs: 1
+  kv_cache_limit: context
+  memory_limit: "-16G"
+  mtp_draft_tokens: 7
+  embedding_table_storage: disk
+  embedding_table_cache_size: 1G
+  # Local-development signing profile: staged by the mod at a fixed path,
+  # accepted per run.
+  publisher_keys:
+    - /flare-config/development-publisher.json
+  dangerously_approve_key: d9491050a6d8ca2125f530ca9568f6b8e0a9c6ac3b2e80e263ea513267d734c7
+  dangerously_accept_publisher: local-development
+
+env:
+  # guard knobs; the defaults are the lane's verified values, restated here as
+  # documentation. B12X_ROCE_HCA is a preparation-side pin and harmless at serve.
+  DSV41F_GUARD: "1"
+  DSV41F_GUARD_FLOOR_GIB: "6"
+  DSV41F_GUARD_TEMP_C: "95"
+  B12X_ROCE_HCA: rocep1s0f1
+
+readiness:
+  inference: false
+  # 10M load is ~13 min to engine-ready on the lane; give the pack room.
+  port_timeout_s: 7200
+  health_timeout_s: 3600
