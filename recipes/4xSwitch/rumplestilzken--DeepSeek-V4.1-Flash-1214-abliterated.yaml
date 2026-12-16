@@ -26,7 +26,7 @@ mods:
   # Vendored from littlecedar/mods/dsv41-sglang-overlay (registry commit
   # e0633ed); same mod both v4.1f recipes use. Resolves adjacent to this
   # recipe (mods/<name>).
-  - ../../dsv41-sglang-overlay
+  - dsv41-sglang-overlay
 
 executor_config:
   entrypoint: ""

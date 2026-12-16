@@ -75,3 +75,4 @@ command: |
     --no-enable-flashinfer-autotune \
     --speculative-method dspark \
     --speculative-draft-model-path shadowpa0327/Qwen3.8-Flash-Next-DSpark
+#    --revision 5bc7f2b 
