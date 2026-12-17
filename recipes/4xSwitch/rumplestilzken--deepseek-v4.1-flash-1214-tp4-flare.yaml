@@ -1,0 +1,61 @@
+# Requires the Flare plugin: sparkrun plugins add https://github.com/spark-arena/sparkrun-flare --enable
+# Four DGX Sparks with working RoCE networking. Published Spark Arena TP4 core
+# with local Ignition preparation support; first use prompts for publisher trust.
+recipe_version: "2"
+min_sparkrun_version: "0.4.4"
+runtime: flare
+model: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated
+model_revision: ef1fe2ca0f9934c1bb3518d932d01ea23c9255f0
+min_nodes: 4
+max_nodes: 4
+
+flare:
+  build:
+    git_revision: 80efef5bd25c67038b351a437c02d14e832abe97
+    recipes_git_revision: c585da83fced836905e17142cd9b1be7979e2785
+    timeout: 14400
+  download:
+    repository: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare
+    revision: main
+    publisher_namespace: rumplestilzken
+    publisher_fingerprint: MC4CAQAwBQYDK2VwBCIEIPBGhQwiS+MMjmfr96Juf3y5LNtTybA3GlTuLBjq7JNd
+
+  prepare:
+    timeout: 86400
+    compile_workers: 2
+    max_concurrency: 32
+    prefill_chunk_size: 8192
+    speculative_token_capacity: 256
+    speculative_graph_budget: 80
+    draft_head_quantization: nvfp4
+    markov_head_quantization: fp8
+    row_shard_prefill: true
+    row_shard_attention: true
+    packed_prefill: true
+    vocabulary_parallel_sampling: true
+    speculative_method: dspark
+    env:
+      MAX_JOBS: "1"
+      LD_LIBRARY_PATH: /usr/lib/aarch64-linux-gnu:/lib/aarch64-linux-gnu:/usr/local/nvidia/lib:/usr/local/nvidia/lib64:/usr/local/cuda/lib64
+
+metadata:
+  base_model: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated
+  base_model_revision: ef1fe2ca0f9934c1bb3518d932d01ea23c9255f0
+  max_model_len: 1048576
+  model_vram: 300.351671219
+  kv_vram_per_token: 8.28877091407776e-07
+  description: "DeepSeek V4.1 Flash 1214 on four DGX Sparks: 32 concurrent requests, 8192-token prefill, 1M context, vision and adaptive DSpark."
+  quantization: mxfp4
+  native_apis: [chat_completions, responses, messages]
+
+defaults:
+  tensor_parallel: 4
+  served_model_name: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated
+  memory_limit: "-10G"
+  embedding_table_workers: 4
+  embedding_table_resident_scales: true
+  embedding_table_cache_size: 16GiB
+
+readiness:
+  port_timeout_s: 2400
+  health_timeout_s: 2400
