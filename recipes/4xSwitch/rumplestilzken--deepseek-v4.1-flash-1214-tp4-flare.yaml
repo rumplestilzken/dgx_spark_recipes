@@ -18,7 +18,7 @@ flare:
     repository: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare
     revision: main
     publisher_namespace: rumplestilzken
-    publisher_fingerprint: MC4CAQAwBQYDK2VwBCIEIPBGhQwiS+MMjmfr96Juf3y5LNtTybA3GlTuLBjq7JNd
+    publisher_fingerprint: d9491050a6d8ca2125f530ca9568f6b8e0a9c6ac3b2e80e263ea513267d734c7
 
   prepare:
     timeout: 86400
