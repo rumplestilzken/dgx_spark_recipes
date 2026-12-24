@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Little Cedar Group
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Lock all GPUs in the 4xSwitch cluster to 1800 MHz for the 1214 Flare lane and
+# start a detached watcher that resets the clocks when the lane's head container
+# is stopped (sparkrun stop / recipe teardown).
+#
+#   bin/flare-1214-clock-lock             # called by the recipe's post_commands
+#   bin/flare-1214-clock-lock --watch CTR HEAD SPARKRUN
+#
+# The lock is min=max 1800 MHz (nvidia-smi --lock-gpu-clocks 1800,1800), not
+# the 0,1800 ceiling `sparkrun setup throttle-gpu-clock` applies: the 1M-turn
+# prefill run needs the floor.  Hosts have NOPASSWD sudo for /usr/bin/nvidia-smi
+# (/etc/sudoers.d/sparkrun-gpuclock-nick).
+
+set -euo pipefail
+
+CLUSTER="${FLARE_CLOCK_CLUSTER:-switch}"
+CLUSTER_FILE="${HOME}/.config/sparkrun/clusters/${CLUSTER}.yaml"
+STATE_DIR="${HOME}/.cache/sparkrun"
+PID_FILE="${STATE_DIR}/flare-1214-clock-lock.pid"
+UNLOCK_LOG="${STATE_DIR}/flare-1214-clock-lock.unlock.log"
+
+lock_hosts() {
+  local h hosts
+  hosts=$(awk '/^hosts:/{f=1;next} f && /^- /{print $2; next} f && /^[^[:space:]-]/{f=0}' "$CLUSTER_FILE")
+  [ -n "$hosts" ] || { echo "no hosts in $CLUSTER_FILE" >&2; return 1; }
+  for h in $hosts; do
+    ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$h" \
+      'sudo -n /usr/bin/nvidia-smi --lock-gpu-clocks 1800,1800 >/dev/null && nvidia-smi --query-gpu=clocks.gr --format=csv,noheader' \
+      | sed "s/^/$h clocks.gr=/"
+  done
+}
+
+watch_loop() {
+  local ctr="$1" head="$2" spark="$3" out attempt
+  while :; do
+    out=$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 "$head" \
+      "if docker inspect -f '{{.State.Running}}' '$ctr' >/dev/null 2>&1; then docker inspect -f '{{.State.Running}}' '$ctr'; else echo missing; fi" \
+      2>/dev/null) || { sleep 5; continue; }
+    case "$out" in
+      true) sleep 5 ;;
+      *) break ;;
+    esac
+  done
+  sleep 1
+  for attempt in 1 2 3; do
+    if "$spark" setup throttle-gpu-clock --clear --cluster "$CLUSTER" --yes >>"$UNLOCK_LOG" 2>&1; then
+      break
+    fi
+    sleep 5
+  done
+  rm -f "$PID_FILE"
+}
+
+if [ "${1:-}" = "--watch" ]; then
+  [ $# -eq 4 ] || { echo "usage: $0 --watch CONTAINER HEAD_HOST SPARKRUN_BIN" >&2; exit 2; }
+  watch_loop "$2" "$3" "$4"
+  exit 0
+fi
+
+mkdir -p "$STATE_DIR"
+# Replace any previous watcher from an earlier launch so it cannot race the new lock.
+if [ -f "$PID_FILE" ]; then
+  old=$(cat "$PID_FILE" 2>/dev/null || true)
+  if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
+    kill "$old" 2>/dev/null || true
+  fi
+  rm -f "$PID_FILE"
+fi
+
+lock_hosts
+
+HEAD="${SPARKRUN_HEAD_HOST:-}"
+if [ -z "$HEAD" ]; then
+  HEAD=$(awk '/^hosts:/{f=1;next} f && /^- /{print $2; exit}' "$CLUSTER_FILE")
+fi
+CTR=$(ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$HEAD" \
+  "docker ps --format '{{.Names}}' | grep -m1 '^sparkrun_.*_node_0_flare$'" 2>/dev/null || true)
+[ -n "$CTR" ] || { echo "could not find a running flare head container on $HEAD" >&2; exit 1; }
+SPARK=$(command -v sparkrun)
+[ -n "$SPARK" ] || { echo "sparkrun not found on PATH" >&2; exit 1; }
+SCRIPT=$(readlink -f "$0")
+setsid nohup "$SCRIPT" --watch "$CTR" "$HEAD" "$SPARK" >/dev/null 2>&1 </dev/null &
+echo $! >"$PID_FILE"
+echo "clock lock active: 1800 MHz pinned; watcher pid $(cat "$PID_FILE") for $CTR"

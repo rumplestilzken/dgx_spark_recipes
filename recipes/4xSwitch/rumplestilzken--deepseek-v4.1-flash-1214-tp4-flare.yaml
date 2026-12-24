@@ -1,6 +1,13 @@
 # Requires the Flare plugin: sparkrun plugins add https://github.com/spark-arena/sparkrun-flare --enable
 # Four DGX Sparks with working RoCE networking. Published Spark Arena TP4 core
 # with local Ignition preparation support; first use prompts for publisher trust.
+#
+# Clock lock: 2026-12-24 — >262k prefills reset the head at stock SM clocks
+# (300k probe, unlocked 05:53 EST); a 1800 MHz SM pin carried a full 1M-token
+# turn (1,047,703 prompt, 115.8 s, 81 °C peak). post_commands pins all four
+# hosts to min=max 1800 MHz via nvidia-smi and starts a detached watcher that
+# resets the clocks when the lane's head container is stopped (sparkrun stop).
+# The four hosts allow passwordless /usr/bin/nvidia-smi for the hook.
 recipe_version: "2"
 min_sparkrun_version: "0.4.4"
 runtime: flare
@@ -23,7 +30,7 @@ flare:
   prepare:
     timeout: 86400
     compile_workers: 2
-    max_concurrency: 32
+    max_concurrency: 8
     prefill_chunk_size: 8192
     speculative_token_capacity: 256
     speculative_graph_budget: 80
@@ -51,11 +58,17 @@ metadata:
 defaults:
   tensor_parallel: 4
   served_model_name: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated
-  memory_limit: "-10G"
+  memory_limit: "-14G"
   embedding_table_workers: 4
   embedding_table_resident_scales: true
-  embedding_table_cache_size: 16GiB
+  embedding_table_cache_size: 8GiB
 
 readiness:
   port_timeout_s: 2400
   health_timeout_s: 2400
+
+# Keep the lane at a fixed 1800 MHz for the whole serve (see header), and
+# unlock the clocks when the lane's container is stopped.
+post_commands:
+  - command: bash bin/flare-1214-clock-lock
+    timeout: 180
