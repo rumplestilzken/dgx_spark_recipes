@@ -58,7 +58,7 @@ flare:
   build:
     git_revision: 80efef5bd25c67038b351a437c02d14e832abe97
     recipes_git_url: https://github.com/rumplestilzken/hyperflare-recipes.git
-    recipes_git_revision: b466a6403881e5ebafdeeec4fefc3748a37027b2
+    recipes_git_revision: 6037d9d00dfabd7bb5811fbde8917e6da6a6aca0
     timeout: 14400
 
   prepare:
