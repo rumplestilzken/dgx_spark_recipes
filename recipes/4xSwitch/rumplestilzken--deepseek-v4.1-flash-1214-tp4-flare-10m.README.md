@@ -7,8 +7,8 @@ managed preparation path, concurrency **1**, prefill chunk **2048**.
 
 This file is the operator-facing companion to
 `rumplestilzken--deepseek-v4.1-flash-1214-tp4-flare-10m.yaml`. It states what
-the lane is, the limits that make it work, and the guards that refuse a wrong
-(narrower) core.
+the lane is, the limits that make it work, the guards that refuse a wrong
+(narrower) core, and what has been measured so far.
 
 ## What it serves
 
@@ -20,10 +20,10 @@ the lane is, the limits that make it work, and the guards that refuse a wrong
 | Concurrency | 1 (baked `max_active` 1; `max_num_seqs: 1`; `kv_cache_limit: context`) |
 | Model | `rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated` @ `ef1fe2ca0f9934c1bb3518d932d01ea23c9255f0` |
 | Served name | `rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated` |
-| Core source | **prepared locally** from the 1214 checkpoint (476 GiB, already on the head host's HF cache); no published 10M 1214 core exists, so no `flare.download` |
+| Core source | **prepared locally** 2026-12-29 — record `be2b51cd1140cc88fb99b8e40c948de2`, package `ed866c90fc731f7bda5e8dc963a74a35`, export `gb10-tp4-202612290456`, dev-signed core_id `d7b63a3f…`. Also published: `rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare-10M` @ `4013b6ad…` (core_id `230309db…`). No `flare.download` block (see Published copy) |
 | Config patch | derived config-only checkpoint: `text_config.max_position_embeddings: 10485760`, `rope_scaling.factor: 160` (YaRN ×160 over the 65,536 original window); weights are symlinked, untouched |
 | Engine | `NVIDIA/hyperflare-inference` @ `80efef5b` (has `Recipe.inspect_replacement`) |
-| Recipes tree | `rumplestilzken/hyperflare-recipes` @ `b466a64` (context ceiling 10,485,760 + `_inspect_replacement`) |
+| Recipes tree | `rumplestilzken/hyperflare-recipes` @ `6037d9d0` (tenm-context fork: context ceiling 10,485,760 + `_inspect_replacement`) |
 | Plugin | `rumplestilzken/sparkrun-flare` @ `2dc1528` (guarded fork, see Guards) |
 | Speculation | DSpark, MTP draft 7, token capacity 128, graph budget 18, nvfp4 draft head, fp8 markov head |
 | Memory | weights 300.35 GiB over TP4 (≈75.1 GiB/rank) + KV 34.77 GiB at full window (8.69 GiB/rank; 890 B/rank/token); `memory_limit: "-16G"`; Engram tables on disk, 1 GiB cache |
@@ -42,6 +42,52 @@ Everything else in the checkpoint is byte-identical to the 1M model.
 `metadata.max_model_len` is advisory only and is not what makes the window
 10M — the core's contract is.
 
+## Measured — 2026-12-29
+
+The first full-window rung through this recipe (prepared core, 1600 MHz lock,
+`switch` cluster), 11:40–12:15 UTC: a single 10.47M-token prompt with five
+needles.
+
+| check | result |
+|---|---|
+| Prompt | 10,350,896 tokens (8,872,909 words; 10,350,922 counted), 0 cached |
+| Needles | **5 / 5** — `ZQ7-1-NJGXZX` @ 0.10, `ZQ7-2-1LC5N2` @ 0.30, `ZQ7-3-UUJ62X` @ 0.50, `ZQ7-4-OMASTH` @ 0.70, `ZQ7-5-AT17E6` @ 0.90 |
+| Prefill | **5,016.7 tok/s** server (`prompt_n` 10,350,896 / `prompt_ms` 2,063,268.18; 0.1993 ms/token) · 4,981.5 tok/s client-derived (2,077.85 s TTFT) |
+| First token | 2,077.85 s; wall 2,079.27 s |
+| Decode | 54.92 tok/s client (55.38 server); 79 tokens; `finish_reason: stop`; draft 80 / accepted 55 |
+| Peaks | 77.0 / 74.0 / 73.0 / 73.0 °C host sensors (.133 / .134 / .135 / .136); ACPI 85 / 80 / 80 / 79 °C; MemAvailable minimum 23.7 GiB (.133) |
+| Guards | no trip (`sw_slow` 0, `hw_slow` 0, `guard_reason` null) |
+
+Prefill is 5.2× the 1017 10M lane's 968 tok/s (TTFT 10,690 s → 2,078 s; decode
+41.0 → 54.9 tok/s) for a comparable prompt. The prompt stopped 134,864 tokens
+below the 10,485,760 ceiling — the exact ceiling has not been issued yet.
+
+## Published copy
+
+The prepared 10M core was published, production-signed, on 2026-12-29
+(10:38–11:27 AM EST):
+
+| | |
+|---|---|
+| Repository | `rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare-10M` @ `4013b6ad0ceec1d91ba2da4c181320cde8e9794d` (203 files) |
+| Contract | `max_active` 1 · `max_sequence_tokens` 10,485,760 · `prefill_chunk_size` 2,048 · 18 pages × 128 tokens |
+| Core | core_id `230309db9a25e8842576c977c9dd02ba86180963b7bc538a2610f85f40b940aa`, envelope `a32bac4a197ac88de5af57219bc91f033e0770638d83074e042b065153d147d5` |
+| Publisher | namespace `rumplestilzken`, fingerprint `d9491050a6d8ca2125f530ca9568f6b8e0a9c6ac3b2e80e263ea513267d734c7` |
+| Model card | states the c=1 limit |
+
+This recipe has **no** `flare.download` block — the lane serves the locally
+prepared core. To serve from the Hub instead, add the stanza and run with
+`--source published`:
+
+```yaml
+flare:
+  download:
+    repository: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare-10M
+    revision: main
+    publisher_namespace: rumplestilzken
+    publisher_fingerprint: d9491050a6d8ca2125f530ca9568f6b8e0a9c6ac3b2e80e263ea513267d734c7
+```
+
 ## Limits (hard)
 
 - **10,485,760 tokens is a ceiling baked at preparation.** It cannot be raised
@@ -55,11 +101,14 @@ Everything else in the checkpoint is byte-identical to the 1M model.
   budget has no slack for a second sequence.
 - **Prefill chunk 2,048.** The 10M lane is meant for one long prefill; a prompt
   over the window is refused by the server.
-- **First-token latency is hours at the top of the window.** The 1017 10M lane
-  measured 10,690 s to first token for a 10,350,539-token prompt, then 41.0
-  tok/s decode. Plan clients for that (long request timeouts, one shot).
-- **1600 MHz SM lock.** 1800 MHz failed at 2.13M tokens on the 1017 lane; the
-  full 10.35M prompt carried at 1600 MHz (peak 91 °C). Do not raise
+- **First-token latency is ~35 minutes at the top of the window.** The 1214
+  10M rung measured 2,077.85 s to first token for a 10,350,896-token prompt
+  (5,016.7 tok/s prefill), then 54.9 tok/s decode. The 1017 10M lane measured
+  10,690 s / 41.0 tok/s for a comparable prompt. Plan clients for that (long
+  request timeouts, one shot).
+- **1600 MHz SM lock.** 1800 MHz failed at 2.13M tokens on the 1017 lane; both
+  10M lanes carried the full prompt at 1600 MHz (1017 peak 91 °C; 1214 peak
+  77 °C host sensor / 85 °C ACPI, MemAvailable 23.7 GiB minimum). Do not raise
   `FLARE_CLOCK_MHZ`.
 - **`memory_limit: "-16G"`.** Host kernel/driver headroom is what a 10M
   prefill needs; the 1017 lane bottomed at 23.2 GiB MemAvailable.
@@ -67,9 +116,11 @@ Everything else in the checkpoint is byte-identical to the 1M model.
   ≈15.6 GiB less per rank than 1017 (75.1 vs 71.2 GiB), so the 10M lane cannot
   afford the 1M recipes' 256 / 80 graphs: those need KV pages the full window
   does not have.
-- **The 1214 10M lane has not been run yet.** The export shape, serve block,
-  clock and guard values are carried from the working 1017 10M lane; the first
-  10M export of the 1214 checkpoint is the qualification.
+- **Qualified on one rung.** One full-window prompt has been run through this
+  recipe (2026-12-29, 5 needles, 5/5 hits). The exact 10,485,760-token ceiling
+  has not been issued (the prompt was 10,350,896 tokens), and repeated runs /
+  long uptime are not yet measured. The export shape, serve block, clock and
+  guard values are carried from the working 1017 10M lane.
 
 ## Guards
 
@@ -129,7 +180,8 @@ Base URL once up: `http://10.0.0.133:8000/v1`, model
 Expected preparation cost: hours of export on the four hosts; the 476 GiB
 checkpoint is already in the head host's HF cache, so no download. The export
 is at concurrency 1 with a 2048 chunk — expect a substantially longer capture
-than the 1M c8 core.
+than the 1M c8 core. Done 2026-12-29: export `gb10-tp4-202612290456`, package
+`ed866c90…`, record `be2b51cd…`.
 
 ## Knobs
 
