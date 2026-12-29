@@ -81,7 +81,7 @@ if [ -z "$HEAD" ]; then
   HEAD=$(awk '/^hosts:/{f=1;next} f && /^- /{print $2; exit}' "$CLUSTER_FILE")
 fi
 CTR=$(ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$HEAD" \
-  "docker ps --format '{{.Names}}' | grep -m1 '^sparkrun_.*_node_0_flare$'" 2>/dev/null || true)
+  "docker ps --format '{{.Names}}' | grep -m1 '^sparkrun_.*_node_0$'" 2>/dev/null || true)
 [ -n "$CTR" ] || { echo "could not find a running flare head container on $HEAD" >&2; exit 1; }
 SPARK=$(command -v sparkrun)
 [ -n "$SPARK" ] || { echo "sparkrun not found on PATH" >&2; exit 1; }
