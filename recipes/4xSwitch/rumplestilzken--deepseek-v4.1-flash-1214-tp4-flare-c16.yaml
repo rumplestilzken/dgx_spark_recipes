@@ -23,7 +23,7 @@ flare:
     recipes_git_revision: c585da83fced836905e17142cd9b1be7979e2785
     timeout: 14400
   download:
-    repository: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare
+    repository: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare-c16
     revision: main
     publisher_namespace: rumplestilzken
     publisher_fingerprint: d9491050a6d8ca2125f530ca9568f6b8e0a9c6ac3b2e80e263ea513267d734c7
