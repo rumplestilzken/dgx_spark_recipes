@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Little Cedar Group
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Verify the served model card carries the baked 10M deployment contract.
+#
+# Called by the 10M recipe's post_commands once sparkrun reports the endpoint
+# ready.  GETs $SPARKRUN_BASE_URL/models (fallback http://$SPARKRUN_HEAD_IP:
+# $SPARKRUN_PORT/v1) and requires:
+#   max_model_len             >= EXPECT_CTX         (default 10485760)
+#   flare.max_concurrency     == EXPECT_CONCURRENCY (default 1)
+#   flare.prefill_chunk_size  == EXPECT_CHUNK       (default 2048)
+# A 1M core served in place of the 10M core fails here as well as in the
+# plugin's preparation check (sparkrun-flare prepared-capacity guardrail).
+#
+#   bash bin/flare-verify-context          # called by post_commands
+#   SPARKRUN_BASE_URL=http://10.0.0.133:8000/v1 bash bin/flare-verify-context
+
+set -euo pipefail
+
+BASE="${SPARKRUN_BASE_URL:-}"
+if [ -z "$BASE" ]; then
+  host="${SPARKRUN_HEAD_IP:-}"
+  [ -n "$host" ] || { echo "flare-verify-context: no SPARKRUN_BASE_URL or SPARKRUN_HEAD_IP in the hook env" >&2; exit 2; }
+  BASE="http://${host}:${SPARKRUN_PORT:-8000}/v1"
+fi
+BASE="${BASE%/}"
+case "$BASE" in
+  */v1) ;;
+  *) BASE="${BASE}/v1" ;;
+esac
+
+EXPECT_CTX="${EXPECT_CTX:-10485760}"
+EXPECT_CONCURRENCY="${EXPECT_CONCURRENCY:-1}"
+EXPECT_CHUNK="${EXPECT_CHUNK:-2048}"
+
+python3 - "$BASE/models" "$EXPECT_CTX" "$EXPECT_CONCURRENCY" "$EXPECT_CHUNK" <<'PY'
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+
+url = sys.argv[1]
+want_ctx, want_conc, want_chunk = (int(v) for v in sys.argv[2:5])
+
+payload = None
+error = None
+for _ in range(5):
+    try:
+        with urllib.request.urlopen(url, timeout=20) as response:
+            payload = json.load(response)
+        break
+    except (OSError, urllib.error.URLError, ValueError) as exc:
+        error = exc
+        time.sleep(3)
+if payload is None:
+    sys.exit(f"flare-verify-context: cannot read {url}: {error}")
+
+cards = payload.get("data") if isinstance(payload, dict) else None
+if not isinstance(cards, list) or not cards:
+    sys.exit(f"flare-verify-context: {url} returned no model cards")
+card = cards[0] if isinstance(cards[0], dict) else {}
+flare = card.get("flare") if isinstance(card.get("flare"), dict) else {}
+ctx = card.get("max_model_len")
+conc = flare.get("max_concurrency")
+chunk = flare.get("prefill_chunk_size")
+problems = []
+if not isinstance(ctx, int) or isinstance(ctx, bool) or ctx < want_ctx:
+    problems.append(f"max_model_len {ctx!r} < declared {want_ctx}")
+if conc != want_conc:
+    problems.append(f"flare.max_concurrency {conc!r} != declared {want_conc}")
+if chunk != want_chunk:
+    problems.append(f"flare.prefill_chunk_size {chunk!r} != declared {want_chunk}")
+summary = f"{card.get('id')} max_model_len={ctx} concurrency={conc} chunk={chunk}"
+if problems:
+    sys.exit("flare-verify-context: " + summary + " — " + "; ".join(problems))
+print("flare-verify-context: OK " + summary)
+PY

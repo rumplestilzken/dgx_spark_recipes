@@ -2,20 +2,24 @@
 # SPDX-FileCopyrightText: 2026 Little Cedar Group
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Lock all GPUs in the 4xSwitch cluster to 1800 MHz for the 1214 Flare lane and
-# start a detached watcher that resets the clocks when the lane's head container
-# is stopped (sparkrun stop / recipe teardown).
+# Lock all GPUs in the 4xSwitch cluster to a fixed SM clock for the 1214 Flare
+# lane and start a detached watcher that resets the clocks when the lane's head
+# container is stopped (sparkrun stop / recipe teardown).
 #
 #   bin/flare-1214-clock-lock             # called by the recipe's post_commands
+#   FLARE_CLOCK_MHZ=1600 bin/flare-1214-clock-lock
 #   bin/flare-1214-clock-lock --watch CTR HEAD SPARKRUN
 #
-# The lock is min=max 1800 MHz (nvidia-smi --lock-gpu-clocks 1800,1800), not
-# the 0,1800 ceiling `sparkrun setup throttle-gpu-clock` applies: the 1M-turn
-# prefill run needs the floor.  Hosts have NOPASSWD sudo for /usr/bin/nvidia-smi
+# The lock is min=max FLARE_CLOCK_MHZ MHz (default 1800; the 10M recipe pins
+# 1600 because the 1017 10M lane failed at 2.13M tokens at 1800 and carried a
+# 10.35M prompt at 1600), not the 0,1800 ceiling
+# `sparkrun setup throttle-gpu-clock` applies: the long-turn prefill run needs
+# the floor.  Hosts have NOPASSWD sudo for /usr/bin/nvidia-smi
 # (/etc/sudoers.d/sparkrun-gpuclock-nick).
 
 set -euo pipefail
 
+CLOCK_MHZ="${FLARE_CLOCK_MHZ:-1800}"
 CLUSTER="${FLARE_CLOCK_CLUSTER:-switch}"
 CLUSTER_FILE="${HOME}/.config/sparkrun/clusters/${CLUSTER}.yaml"
 STATE_DIR="${HOME}/.cache/sparkrun"
@@ -28,7 +32,7 @@ lock_hosts() {
   [ -n "$hosts" ] || { echo "no hosts in $CLUSTER_FILE" >&2; return 1; }
   for h in $hosts; do
     ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$h" \
-      'sudo -n /usr/bin/nvidia-smi --lock-gpu-clocks 1800,1800 >/dev/null && nvidia-smi --query-gpu=clocks.gr --format=csv,noheader' \
+      "sudo -n /usr/bin/nvidia-smi --lock-gpu-clocks ${CLOCK_MHZ},${CLOCK_MHZ} >/dev/null && nvidia-smi --query-gpu=clocks.gr --format=csv,noheader" \
       | sed "s/^/$h clocks.gr=/"
   done
 }
@@ -84,4 +88,4 @@ SPARK=$(command -v sparkrun)
 SCRIPT=$(readlink -f "$0")
 setsid nohup "$SCRIPT" --watch "$CTR" "$HEAD" "$SPARK" >/dev/null 2>&1 </dev/null &
 echo $! >"$PID_FILE"
-echo "clock lock active: 1800 MHz pinned; watcher pid $(cat "$PID_FILE") for $CTR"
+echo "clock lock active: ${CLOCK_MHZ} MHz pinned; watcher pid $(cat "$PID_FILE") for $CTR"
