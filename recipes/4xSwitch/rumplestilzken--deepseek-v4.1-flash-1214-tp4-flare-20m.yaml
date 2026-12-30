@@ -1,0 +1,126 @@
+# 20M (20,971,520-token) concurrency-1 variant of
+# rumplestilzken--deepseek-v4.1-flash-1214-tp4-flare-10m.yaml.
+# Four DGX Sparks with working RoCE networking. Managed Flare preparation from
+# rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated; no published 20M core
+# exists, so there is no flare.download block and the core is prepared locally.
+#
+# Requires the guarded Flare plugin fork (never the upstream plugin):
+#   sparkrun plugins add https://github.com/rumplestilzken/sparkrun-flare \
+#     --ref 2dc15282bb2cf38cad437dd89729dc25c5435773 --trust --enable
+#
+# WHAT MAKES THE CONTEXT 20M
+#   The 1214 checkpoint's own config.json is a 1M config (YaRN x16 over the
+#   65,536 original window, max_position_embeddings 1048576). Flare cannot be
+#   told a context at serve time, so the window must be baked at preparation:
+#   checkpoint_config derives a symlink-farm checkpoint view (weights untouched)
+#   whose text_config.max_position_embeddings is 20971520 and whose
+#   rope_scaling.factor is 320 (65,536 x 320), then the preparation recipe takes
+#   its serving window from that derived config (_inspect_replacement). The
+#   pinned recipes fork below raises the DeepSeek V4.1 context ceiling to
+#   20,971,520 and carries that hook (6e63e56a: prior 10M ceiling 10,485,760
+#   raised to 20,971,520); the upstream recipes pin c585da83 caps the context
+#   at 1,048,576 and has no hook — with it the prep would silently bake a 1M
+#   core. recipes_git_url is mandatory: the plugin default is
+#   local-inference-lab/hyperflare-recipes.
+#   Engine git_revision 80efef5b already carries Recipe.inspect_replacement
+#   (ignition/registry.py:697, ignition/declaration.py:300).
+#
+# BAKED GUARDRAILS (verified 20M context)
+#   1. sparkrun-flare plugin fork @ 2dc1528: every preparation inspection
+#      (head, per rank, reuse path) must report the recipe's declared contract
+#      in the core's own model summary — max_sequence_tokens >= 20971520,
+#      max_active >= 1, prefill_chunk_size == 2048 — or the prep fails before
+#      publish. The same check runs when a cached local core is verified
+#      before serve (artifacts.verify_local).
+#   2. post_commands bin/flare-verify-context (EXPECT_CTX=20971520,
+#      EXPECT_CONCURRENCY=1): after readiness, GETs /v1/models and requires
+#      max_model_len >= 20971520, flare.max_concurrency == 1,
+#      flare.prefill_chunk_size == 2048.
+#   3. Clock lock 1600 MHz (FLARE_CLOCK_MHZ=1600): the 1017 10M lane failed at
+#      2.13M tokens pinned 1800 MHz and carried a 10.35M-token prompt at 1600
+#      (10,690 s TTFT, 41.0 tok/s, 91 C peak). The watcher unlocks the clocks
+#      when sparkrun stop removes the lane's head container.
+#
+# EXPORT SHAPE (from the working c=1 10M lane): prefill chunk 2048, MTP draft 7,
+# speculative capacity 128 / graph budget 18, image concurrency 1, CSF expert
+# scales, bf16 MLA compute, autotune off. Serve: one turn at a time
+# (max_num_seqs 1), KV pool limited to the context (kv_cache_limit context:
+# 20,971,520 tokens = 17.38 GiB/rank), memory_limit -16G, Engram tables on disk.
+recipe_version: "2"
+min_sparkrun_version: "0.4.4"
+runtime: flare
+model: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated
+model_revision: ef1fe2ca0f9934c1bb3518d932d01ea23c9255f0
+min_nodes: 4
+max_nodes: 4
+
+flare:
+  build:
+    git_revision: 80efef5bd25c67038b351a437c02d14e832abe97
+    recipes_git_url: https://github.com/rumplestilzken/hyperflare-recipes.git
+    recipes_git_revision: 6e63e56a2618f07b4a835187b215be27667324de
+    timeout: 14400
+
+  prepare:
+    timeout: 86400
+    compile_workers: 2
+    max_concurrency: 1
+    prefill_chunk_size: 2048
+    mtp_draft_tokens: 7
+    speculative_token_capacity: 128
+    speculative_graph_budget: 18
+    image_concurrency: 1
+    expert_scale_compression: csf
+    mla_compute_mode: bf16
+    autotune_effort: "off"
+    draft_head_quantization: nvfp4
+    markov_head_quantization: fp8
+    row_shard_prefill: true
+    row_shard_attention: true
+    packed_prefill: true
+    vocabulary_parallel_sampling: true
+    speculative_method: dspark
+    checkpoint_config:
+      text_config:
+        max_position_embeddings: 20971520
+        rope_scaling:
+          factor: 320
+    env:
+      MAX_JOBS: "1"
+      LD_LIBRARY_PATH: /usr/lib/aarch64-linux-gnu:/lib/aarch64-linux-gnu:/usr/local/nvidia/lib:/usr/local/nvidia/lib64:/usr/local/cuda/lib64
+
+metadata:
+  base_model: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated
+  base_model_revision: ef1fe2ca0f9934c1bb3518d932d01ea23c9255f0
+  max_model_len: 20971520
+  # Fixed device weights per TP4 core, unchanged from the 1M 1214 recipe.
+  model_vram: 300.351671219
+  # 890 B per rank per token: 3,560 B/token over the TP4 group; the full
+  # 20,971,520-token window is 69.54 GiB of KV pages (17.38 GiB per rank).
+  kv_vram_per_token: 8.28877091407776e-07
+  description: "DeepSeek V4.1 Flash 1214 on four DGX Sparks at 20,971,520 tokens: concurrency 1, 2048-token prefill chunk, one turn at a time, Engram tables on disk, 1600 MHz clock lock, capacity guardrail on the prepared core."
+  quantization: mxfp4
+  native_apis: [chat_completions, responses, messages]
+
+defaults:
+  tensor_parallel: 4
+  served_model_name: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated
+  max_num_seqs: 1
+  kv_cache_limit: context
+  memory_limit: "-16G"
+  mtp_draft_tokens: 7
+  embedding_table_storage: disk
+  embedding_table_cache_size: 1G
+
+readiness:
+  inference: false
+  port_timeout_s: 7200
+  health_timeout_s: 3600
+
+post_commands:
+  # Pin 1600 MHz (10M lane; 1800 failed at 2.13M tokens) and arm the unlock
+  # watcher, then verify the endpoint really reports the 20M contract.
+  - command: FLARE_CLOCK_MHZ=1600 bash bin/flare-1214-clock-lock
+    timeout: 180
+  - command: EXPECT_CTX=20971520 EXPECT_CONCURRENCY=1 bash bin/flare-verify-context
+    timeout: 120
