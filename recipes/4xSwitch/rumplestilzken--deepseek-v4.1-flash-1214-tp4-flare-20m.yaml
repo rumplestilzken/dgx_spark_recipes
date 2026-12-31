@@ -4,6 +4,20 @@
 # rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated; no published 20M core
 # exists, so there is no flare.download block and the core is prepared locally.
 #
+# OPERATIONAL CAP: 16M PROMPT TOKENS (added 2026-12-31 2:20 AM EST)
+#   The baked 20,971,520-token window is NOT a validated working range. The
+#   2026-12-30/31 12M-20M ladder (flare-20m-ladder-20261230-r2) measured:
+#     - target 16,184,000 -> prompt 16,000,556: 10/10 exact passkeys,
+#       9/10 paired Record numbers (needle 1 returned a non-number label).
+#     - target 18,207,000 -> prompt 18,000,703: 4/10 exact passkeys,
+#       10/10 paired Record numbers; all positions found, passkey copying
+#       is what fails.
+#     - target 20,230,000 -> prompt 20,000,621: stopped by flare-guard at
+#       10,186 MiB MemAvailable before an answer; all four endpoints down.
+#   Cap serving at 16,000,000 prompt tokens. Do not advertise or rely on
+#   >16M unless a fresh-seed, strict-gate run (10/10 exact passkeys AND
+#   10/10 paired Record numbers) requalifies it.
+#
 # Requires the guarded Flare plugin fork (never the upstream plugin):
 #   sparkrun plugins add https://github.com/rumplestilzken/sparkrun-flare \
 #     --ref 2dc15282bb2cf38cad437dd89729dc25c5435773 --trust --enable
@@ -98,7 +112,7 @@ metadata:
   # 890 B per rank per token: 3,560 B/token over the TP4 group; the full
   # 20,971,520-token window is 69.54 GiB of KV pages (17.38 GiB per rank).
   kv_vram_per_token: 8.28877091407776e-07
-  description: "DeepSeek V4.1 Flash 1214 on four DGX Sparks at 20,971,520 tokens: concurrency 1, 2048-token prefill chunk, one turn at a time, Engram tables on disk, 1600 MHz clock lock, capacity guardrail on the prepared core."
+  description: "DeepSeek V4.1 Flash 1214 on four DGX Sparks, 20,971,520-token baked ceiling, c=1: concurrency 1, 2048-token prefill chunk, one turn at a time, Engram tables on disk, 1600 MHz clock lock, capacity guardrail on the prepared core. OPERATIONAL CAP 16M prompt tokens: 16.00M measured 10/10 exact passkeys, 18.00M 4/10, 20.0M guard stop; requalify >16M before use."
   quantization: mxfp4
   native_apis: [chat_completions, responses, messages]
 
