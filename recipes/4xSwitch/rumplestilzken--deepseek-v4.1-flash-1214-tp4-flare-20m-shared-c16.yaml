@@ -3,8 +3,13 @@
 # TARGET CORE (not prepared or published yet):
 #   rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare-20M-shared-c16
 # Four DGX Sparks with working RoCE networking. Managed Flare preparation from
-# rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated; no flare.download block
-# until the new core is prepared, verified, and published.
+# rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated. The new target HF repo
+# (rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare-20M-shared-c16)
+# exists but is still EMPTY (only .gitattributes; no signed core yet). The
+# flare.download block below is the eventual pull source; automatic core
+# selection falls back to a local capture/prepare while the repo has no
+# compatible core, and will pull the published core once `sparkrun flare
+# publish` uploads the signed package.
 #
 # CONTRACT — READ THIS BEFORE READING "20M c=16"
 #   TOTAL KV POOL: 20,971,520 tokens = 69.54 GiB over TP4 (17.38 GiB/rank).
@@ -86,6 +91,12 @@ flare:
     recipes_git_url: https://github.com/rumplestilzken/hyperflare-recipes.git
     recipes_git_revision: 6e63e56a2618f07b4a835187b215be27667324de
     timeout: 14400
+
+  download:
+    repository: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare-20M-shared-c16
+    revision: main
+    publisher_namespace: rumplestilzken
+    publisher_fingerprint: d9491050a6d8ca2125f530ca9568f6b8e0a9c6ac3b2e80e263ea513267d734c7
 
   prepare:
     timeout: 86400
