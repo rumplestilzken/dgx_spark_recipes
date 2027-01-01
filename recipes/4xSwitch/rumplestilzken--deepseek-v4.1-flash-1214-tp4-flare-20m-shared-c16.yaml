@@ -20,9 +20,10 @@
 #   The prepared core's contract will carry max_active 16 and
 #   max_sequence_tokens 20,971,520. Those two fields do NOT express a shared
 #   total; the shared 20M pool is a serve-time policy, pinned here by
-#   kv_cache_limit: 20971520 (explicit total token count, never concurrency,
-#   which would be 16 x 20M). A runner that overrides that default to
-#   `concurrency` or `memory` changes the deliverable and can OOM.
+#   kv_cache_limit: context (one full 20,971,520-token window total, shared
+#   across sequences; never `concurrency`, which would be 16 x 20M). A runner
+#   that overrides that default to `concurrency` or `memory` changes the
+#   deliverable and can OOM.
 #   The requested endgame matrix (prepared separately in
 #   ~/dev-data/hermes/flare-bench-1214/flare_20m_shared_endgame.py):
 #     1 x 20M; 2 x 10M; 16 x ~1.25M (total ~20M, output headroom inside pool).
@@ -48,8 +49,8 @@
 #
 # CONCURRENCY 16 (the difference from the c=1 20M recipe)
 #   flare.prepare.max_concurrency: 16 bakes max_active 16 into the core;
-#   serve: max_num_seqs: 16 and kv_cache_limit: 20971520 — ONE shared
-#   20,971,520-token KV pool, not 16 pools. The scheduler must admit requests
+#   serve: max_num_seqs: 16 and kv_cache_limit: context — ONE shared
+#   20,971,520-token KV pool (one full context window total), not 16 pools. The scheduler must admit requests
 #   only while the combined prompt + decode KV fits in that pool. This has NOT
 #   been tested; the endgame matrix above is the acceptance test.
 #   Preparation shape below follows the c=16 1M lane's concurrency shape
@@ -135,7 +136,7 @@ metadata:
   # 890 B per rank per token: 3,560 B/token over the TP4 group; the full
   # 20,971,520-token pool is 69.54 GiB of KV pages (17.38 GiB per rank).
   kv_vram_per_token: 8.28877091407776e-07
-  description: "DeepSeek V4.1 Flash 1214 on four DGX Sparks, 20,971,520-token shared KV pool, up to 16 concurrent sequences (TOTAL pool 20M, NOT 16x20M): c16 core, 2048-token prefill chunk, explicit shared-pool kv_cache_limit 20971520, Engram tables on disk, 1600 MHz clock lock. Experimental; unvalidated until 1x20M, 2x10M, and 16x~1.25M endgame needle tests pass."
+  description: "DeepSeek V4.1 Flash 1214 on four DGX Sparks, 20,971,520-token shared KV pool, up to 16 concurrent sequences (TOTAL pool 20M, NOT 16x20M): c16 core, 2048-token prefill chunk, shared-pool kv_cache_limit context (one 20,971,520-token window total), Engram tables on disk, 1600 MHz clock lock. Experimental; unvalidated until 1x20M, 2x10M, and 16x~1.25M endgame needle tests pass."
   quantization: mxfp4
   native_apis: [chat_completions, responses, messages]
 
@@ -143,8 +144,9 @@ defaults:
   tensor_parallel: 4
   served_model_name: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated
   max_num_seqs: 16
-  # Explicit shared total. Do NOT change to `concurrency` (16 x 20M).
-  kv_cache_limit: 20971520
+  # One full context window total: 20,971,520 tokens shared across sequences.
+  # Do NOT change to `concurrency` (16 x 20M).
+  kv_cache_limit: context
   memory_limit: "-16G"
   mtp_draft_tokens: 7
   embedding_table_storage: disk
