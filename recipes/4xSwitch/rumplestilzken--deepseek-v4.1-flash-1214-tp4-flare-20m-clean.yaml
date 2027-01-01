@@ -1,8 +1,9 @@
 # CLEAN 16M-18M TEST VARIANT OF
 # rumplestilzken--deepseek-v4.1-flash-1214-tp4-flare-20m.yaml (2026-12-31).
 # Four DGX Sparks with working RoCE networking. Managed Flare preparation from
-# rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated; no published 20M core
-# exists, so there is no flare.download block and the core is prepared locally.
+# rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated. The published 20M c=1 core
+# is pulled from rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare-20M
+# via flare.download; local preparation remains the fallback.
 #
 # NEW CONFIGURATION — 16M-18M CLEAN LADDER (2026-12-31):
 #   * Same 20M core (20,971,520 baked ceiling) — no reprepare/pull. This recipe
@@ -93,6 +94,12 @@ flare:
     recipes_git_url: https://github.com/rumplestilzken/hyperflare-recipes.git
     recipes_git_revision: 6e63e56a2618f07b4a835187b215be27667324de
     timeout: 14400
+
+  download:
+    repository: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare-20M
+    revision: main
+    publisher_namespace: rumplestilzken
+    publisher_fingerprint: d9491050a6d8ca2125f530ca9568f6b8e0a9c6ac3b2e80e263ea513267d734c7
 
   prepare:
     timeout: 86400

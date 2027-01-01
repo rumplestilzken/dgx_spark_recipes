@@ -1,8 +1,9 @@
 # 2 x 10M (10,485,760-token) concurrency-2 variant of
 # rumplestilzken--deepseek-v4.1-flash-1214-tp4-flare-10m.yaml.
 # Four DGX Sparks with working RoCE networking. Managed Flare preparation from
-# rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated; no published 10M-c2 core
-# exists, so there is no flare.download block and the core is prepared locally.
+# rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated. The published 10M c=2 core
+# is pulled from rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare-10M-c2
+# via flare.download; local preparation remains the fallback.
 #
 # Requires the guarded Flare plugin fork (never the upstream plugin):
 #   sparkrun plugins add https://github.com/rumplestilzken/sparkrun-flare \
@@ -68,6 +69,12 @@ flare:
     recipes_git_url: https://github.com/rumplestilzken/hyperflare-recipes.git
     recipes_git_revision: 6037d9d00dfabd7bb5811fbde8917e6da6a6aca0
     timeout: 14400
+
+  download:
+    repository: rumplestilzken/DeepSeek-V4.1-Flash-1214-abliterated-flare-10M-c2
+    revision: main
+    publisher_namespace: rumplestilzken
+    publisher_fingerprint: d9491050a6d8ca2125f530ca9568f6b8e0a9c6ac3b2e80e263ea513267d734c7
 
   prepare:
     timeout: 86400
